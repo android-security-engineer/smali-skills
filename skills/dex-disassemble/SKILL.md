@@ -83,7 +83,32 @@ java -jar baksmali.jar d -o out \
 
 可多次指定 `--resolve-resources` 以覆盖多个资源包。
 
-## 典型工作流
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `-o` | | 输出目录（默认 `out`） |
+| `-a` | | API 级别（默认 15，影响 opcode 集） |
+| `-j` | | 并行线程数 |
+| `--classes` | | 只反汇编指定类（逗号分隔类型描述符） |
+| `--debug-info` | | 是否保留调试信息（`true`/`false`，默认 true） |
+| `--code-offsets` | | 每条指令前注释代码偏移 |
+| `--use-locals` | | 用 `.locals` 代替 `.registers` |
+| `--parameter-registers` | | 是否使用 pNN 参数寄存器语法 |
+| `--sequential-labels` | | 标签用顺序编号而非字节码地址 |
+| `--implicit-references` | | 当前类方法/字段省略类名 |
+| `--accessor-comments` | | 是否显示合成访问器辅助注释 |
+| `--normalize-virtual-methods` | | 虚方法引用归一化到声明基类 |
+| `--allow-odex-opcodes` | | 允许 odex 操作码（结果无法重汇编） |
+| `--resolve-resources` | | 解析资源 ID 引用（需 `public.xml`） |
+| `-r` | | 寄存器类型注释（`ALL`/`ALLPRE`/`ALLPOST`/`ARGS`/`DEST`/`MERGE`/`FULLMERGE`） |
+
+## 注意事项
+
+- 反汇编 odex/oat 文件时若未 deodex，输出将包含优化指令，**无法重新汇编**。此时应使用 `dex-deodex` skill。
+- 多 dex APK 默认只处理 `classes.dex`。需要处理其他 dex 时，使用 `dex-list-structure` skill 查看条目后指定，或参考 `dex-multidex` skill。
+- `--resolve-resources` 需要对应 Android 框架的 `public.xml` 文件，且**仅在 APK** 上有效——纯 dex 文件不含资源表，此选项无意义。
+- `-a` API 级别影响反汇编器对 opcode 的解析：若 dex 版本高于指定 API，部分指令可能被降级显示或报错；建议用 `dex-list-structure` 先确认 dex 版本再指定对应 `-a`。
 
 ```bash
 # 1. 反汇编 APK

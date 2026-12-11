@@ -116,3 +116,17 @@ Lorg/jf/dexlib2/AccessorTypes;->access$072(Lorg/jf/dexlib2/AccessorTypes;I)Z
 `xref` 遍历 dex 的所有 `ClassDef → Method → Instruction`，对每条 `ReferenceInstruction`
 收集 `(被引用目标 → 引用位置列表)` 的反向映射。详见 dexlib2 的
 `org.jf.baksmali.ReferenceFinder`。
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--target` | | 引用目标描述符（如 `Lcom/Example;->foo()V`） |
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+| `--class` | | 正则过滤调用方类名 |
+
+## 注意事项
+
+- `--target` 支持**子串回退**：无精确匹配时对每个已知目标做 `contains` 匹配。但这会扩大结果范围——如 `foo()V` 会同时命中 `Lcom/A;->foo()V` 和 `Lcom/B;->foo()V`，应尽量用完整描述符精确匹配。
+- 某些方法体为空（abstract/native/interface 默认方法）时，xref 不会报告任何引用——因为没有可遍历的指令。
+- `xref callers --target "-><init>()V"` 会匹配所有构造函数调用，结果量可能很大；建议配合 `--class` 缩小范围。

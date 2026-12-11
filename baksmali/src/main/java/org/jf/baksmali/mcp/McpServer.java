@@ -43,21 +43,38 @@ import org.jf.baksmali.PatternSearcher;
 import org.jf.baksmali.ReferenceFinder;
 import org.jf.baksmali.Adaptors.ClassDefinition;
 import org.jf.baksmali.formatter.BaksmaliWriter;
+import org.jf.baksmali.formatter.BaksmaliFormatter;
+import org.jf.baksmali.graph.CallGraph;
+import org.jf.baksmali.diff.DexDiff;
+import org.jf.baksmali.fingerprint.Fingerprint;
 import org.jf.baksmali.output.JsonOutput;
 import org.jf.dexlib2.DexFileFactory;
 import org.jf.dexlib2.Opcodes;
+import org.jf.dexlib2.analysis.ClassProto;
+import org.jf.dexlib2.dexbacked.DexBackedDexFile;
+import org.jf.dexlib2.dexbacked.DexBackedOdexFile;
+import org.jf.dexlib2.dexbacked.OatFile;
+import org.jf.dexlib2.dexbacked.raw.util.DexAnnotator;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
 import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.MethodImplementation;
+import org.jf.dexlib2.iface.MultiDexContainer;
 import org.jf.dexlib2.iface.reference.FieldReference;
 import org.jf.dexlib2.iface.reference.MethodReference;
 import org.jf.dexlib2.iface.reference.Reference;
+import org.jf.dexlib2.iface.reference.StringReference;
 import org.jf.dexlib2.iface.reference.TypeReference;
+import org.jf.util.SparseArray;
+import org.jf.util.ConsoleUtil;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.BufferedReader;
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -66,6 +83,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.function.Function;
 
 /**
@@ -124,7 +142,7 @@ public class McpServer {
 
     @Nonnull
     private static Function<String, DexFile> defaultLoader(final int apiLevel) {
-        final Opcodes opcodes = apiLevel >= 0 ? Opcodes.forApi(apiLevel) : null;
+        final Opcodes opcodes = apiLevel >= 0 ? Opcodes.forApi(apiLevel) : Opcodes.getDefault();
         return input -> {
             try {
                 return DexFileFactory.loadDexFile(new File(input), opcodes);
@@ -249,6 +267,46 @@ public class McpServer {
                 enumProp("kind", "Reference kind.", "callers", "field-refs", "type-refs"),
                 stringProp("target", "Target descriptor (exact, or substring match)."),
                 required("input", "target")));
+        tools.add(tool("diff_dex",
+                "Semantic (opcode-level) diff between two dex/apk files: added/removed/changed classes and methods.",
+                stringProp("input", "Path to the OLD dex/apk file."),
+                stringProp("input_new", "Path to the NEW dex/apk file."),
+                enumProp("format", "Output format.", "json", "text"),
+                required("input", "input_new")));
+        tools.add(tool("fingerprint",
+                "Opcode-based rename-invariant fingerprints; list or match against a reference dex.",
+                stringProp("input", "Path to the dex/apk file."),
+                enumProp("level", "Granularity.", "dex", "class", "method"),
+                enumProp("format", "Output format.", "json", "text"),
+                stringProp("class", "Regex restricting classes to fingerprint/match."),
+                required("input")));
+        tools.add(tool("callgraph",
+                "Export the method-level call graph as JSON, Graphviz DOT, or Mermaid.",
+                stringProp("input", "Path to the dex/apk file."),
+                enumProp("format", "Output format.", "json", "dot", "mermaid"),
+                stringProp("class", "Regex restricting callers to include."),
+                required("input")));
+        tools.add(tool("dump",
+                "Annotated hex dump of a dex file (section headers, field semantics).",
+                stringProp("input", "Path to the dex/apk file."),
+                required("input")));
+        tools.add(tool("list_dex_entries",
+                "List dex entries inside an APK/oat container (e.g. classes.dex, classes2.dex).",
+                stringProp("input", "Path to the apk/oat file."),
+                required("input")));
+        tools.add(tool("list_vtables",
+                "List virtual method tables for classes in a dex file.",
+                stringProp("input", "Path to the dex/apk file."),
+                stringProp("classes", "Comma-separated class descriptors to restrict output."),
+                required("input")));
+        tools.add(tool("list_field_offsets",
+                "List instance field offsets for classes in a dex file.",
+                stringProp("input", "Path to the dex/apk file."),
+                required("input")));
+        tools.add(tool("list_dependencies",
+                "List stored dependencies from an odex/oat file.",
+                stringProp("input", "Path to the odex/oat file."),
+                required("input")));
 
         JsonObject result = new JsonObject();
         result.add("tools", tools);
@@ -290,6 +348,22 @@ public class McpServer {
                 return toolSearch(args);
             case "xref":
                 return toolXref(args);
+            case "diff_dex":
+                return toolDiff(args);
+            case "fingerprint":
+                return toolFingerprint(args);
+            case "callgraph":
+                return toolCallGraph(args);
+            case "dump":
+                return toolDump(args);
+            case "list_dex_entries":
+                return toolListDexEntries(args);
+            case "list_vtables":
+                return toolListVtables(args);
+            case "list_field_offsets":
+                return toolListFieldOffsets(args);
+            case "list_dependencies":
+                return toolListDependencies(args);
             default:
                 throw new ToolException("Unknown tool: " + name);
         }
@@ -442,6 +516,321 @@ public class McpServer {
             arr.add(entry);
         }
         return gson.toJson(arr);
+    }
+
+    @Nonnull
+    private String toolDiff(@Nonnull JsonObject args) throws ToolException {
+        String oldPath = requireString(args, "input");
+        String newPath = requireString(args, "input_new");
+        String format = optString(args, "format", "json");
+
+        DexFile oldDex;
+        DexFile newDex;
+        try {
+            oldDex = DexFileFactory.loadDexFile(new File(oldPath),
+                    apiLevel >= 0 ? Opcodes.forApi(apiLevel) : null);
+        } catch (Exception ex) {
+            throw new ToolException("Unable to load old dex: " + oldPath + " (" + ex.getMessage() + ")");
+        }
+        try {
+            newDex = DexFileFactory.loadDexFile(new File(newPath),
+                    apiLevel >= 0 ? Opcodes.forApi(apiLevel) : null);
+        } catch (Exception ex) {
+            throw new ToolException("Unable to load new dex: " + newPath + " (" + ex.getMessage() + ")");
+        }
+
+        DexDiff diff = DexDiff.compute(
+                (org.jf.dexlib2.dexbacked.DexBackedDexFile) oldDex,
+                (org.jf.dexlib2.dexbacked.DexBackedDexFile) newDex);
+        if ("text".equalsIgnoreCase(format)) {
+            return diff.toText();
+        }
+        return diff.toJson();
+    }
+
+    @Nonnull
+    private String toolFingerprint(@Nonnull JsonObject args) throws ToolException {
+        DexFile dex = load(args);
+        String level = optString(args, "level", "class").toLowerCase();
+        String format = optString(args, "format", "json");
+        String classRegex = optString(args, "class", null);
+        Pattern classPattern = classRegex == null || classRegex.isEmpty() ? null : Pattern.compile(classRegex);
+
+        if ("dex".equals(level)) {
+            String hash = Fingerprint.dexHash(dex);
+            if ("text".equalsIgnoreCase(format)) {
+                return hash;
+            }
+            JsonObject obj = new JsonObject();
+            obj.addProperty("level", "dex");
+            obj.addProperty("fingerprint", hash);
+            return gson.toJson(obj);
+        }
+
+        JsonArray array = new JsonArray();
+        for (ClassDef classDef : dex.getClasses()) {
+            if (classPattern != null && !classPattern.matcher(classDef.getType()).find()) {
+                continue;
+            }
+            if ("method".equals(level)) {
+                for (Method method : classDef.getMethods()) {
+                    String hash = Fingerprint.methodHash(method);
+                    String descriptor = descriptor(method);
+                    if ("text".equalsIgnoreCase(format)) {
+                        array.add(new JsonPrimitive(hash + "  " + descriptor));
+                    } else {
+                        JsonObject obj = new JsonObject();
+                        obj.addProperty("method", descriptor);
+                        obj.addProperty("fingerprint", hash);
+                        array.add(obj);
+                    }
+                }
+            } else {
+                String hash = Fingerprint.classHash(classDef);
+                if ("text".equalsIgnoreCase(format)) {
+                    array.add(new JsonPrimitive(hash + "  " + classDef.getType()));
+                } else {
+                    JsonObject obj = new JsonObject();
+                    obj.addProperty("class", classDef.getType());
+                    obj.addProperty("fingerprint", hash);
+                    array.add(obj);
+                }
+            }
+        }
+        return gson.toJson(array);
+    }
+
+    @Nonnull
+    private String toolCallGraph(@Nonnull JsonObject args) throws ToolException {
+        DexFile dex = load(args);
+        String format = optString(args, "format", "json").toLowerCase();
+        String classRegex = optString(args, "class", null);
+
+        Iterable<? extends ClassDef> classes = dex.getClasses();
+        if (classRegex != null && !classRegex.isEmpty()) {
+            Pattern pattern = Pattern.compile(classRegex);
+            List<ClassDef> filtered = new ArrayList<>();
+            for (ClassDef classDef : classes) {
+                if (pattern.matcher(classDef.getType()).find()) {
+                    filtered.add(classDef);
+                }
+            }
+            classes = filtered;
+        }
+
+        CallGraph graph = CallGraph.build(classes);
+        switch (format) {
+            case "dot":
+                return graph.toDot();
+            case "mermaid":
+                return graph.toMermaid();
+            case "json":
+            default:
+                return graph.toJson();
+        }
+    }
+
+    @Nonnull
+    private String toolDump(@Nonnull JsonObject args) throws ToolException {
+        DexFile dex = load(args);
+        if (!(dex instanceof DexBackedDexFile)) {
+            throw new ToolException("dump requires a dex-backed file; odex/oat is not supported here.");
+        }
+        StringWriter sw = new StringWriter();
+        try {
+            int consoleWidth = ConsoleUtil.getConsoleWidth();
+            if (consoleWidth <= 0) {
+                consoleWidth = 120;
+            }
+            DexAnnotator annotator = new DexAnnotator((DexBackedDexFile) dex, consoleWidth);
+            annotator.writeAnnotations(sw);
+        } catch (Exception ex) {
+            throw new ToolException("Error while dumping dex: " + ex.getMessage());
+        }
+        return sw.toString();
+    }
+
+    @Nonnull
+    private String toolListDexEntries(@Nonnull JsonObject args) throws ToolException {
+        String input = requireString(args, "input");
+        try {
+            MultiDexContainer<? extends DexBackedDexFile> container =
+                    DexFileFactory.loadDexContainer(new File(input), Opcodes.getDefault());
+            List<String> entries = container.getDexEntryNames();
+            JsonArray arr = new JsonArray();
+            for (String entry : entries) {
+                arr.add(new JsonPrimitive(entry));
+            }
+            return gson.toJson(arr);
+        } catch (Exception ex) {
+            throw new ToolException("Unable to list dex entries in " + input + ": " + ex.getMessage());
+        }
+    }
+
+    @Nonnull
+    private MultiDexContainer.DexEntry<? extends DexBackedDexFile> loadDexContainer(@Nonnull String input) throws ToolException {
+        try {
+            MultiDexContainer<? extends DexBackedDexFile> container =
+                    DexFileFactory.loadDexContainer(new File(input), apiLevel >= 0 ? Opcodes.forApi(apiLevel) : null);
+            List<String> entryNames = container.getDexEntryNames();
+            if (entryNames.isEmpty()) {
+                throw new ToolException("No dex entries found in " + input);
+            }
+            return container.getEntry(entryNames.get(0));
+        } catch (ToolException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ToolException("Unable to load dex container " + input + ": " + ex.getMessage());
+        }
+    }
+
+    @Nonnull
+    private BaksmaliOptions optionsWithClassPath(@Nonnull String input,
+                                                 @Nonnull MultiDexContainer.DexEntry<? extends DexBackedDexFile> dexEntry)
+            throws ToolException {
+        BaksmaliOptions options = new BaksmaliOptions();
+        options.apiLevel = apiLevel;
+        org.jf.baksmali.AnalysisArguments analysisArguments = new org.jf.baksmali.AnalysisArguments();
+        try {
+            options.classPath = analysisArguments.loadClassPathForDexFile(
+                    new File(input).getAbsoluteFile().getParentFile(), dexEntry, false);
+        } catch (Exception ex) {
+            throw new ToolException("Unable to load classpath for " + input + ": " + ex.getMessage());
+        }
+        return options;
+    }
+
+    @Nonnull
+    private String toolListVtables(@Nonnull JsonObject args) throws ToolException {
+        String input = requireString(args, "input");
+        String classes = optString(args, "classes", null);
+
+        MultiDexContainer.DexEntry<? extends DexBackedDexFile> dexEntry = loadDexContainer(input);
+        BaksmaliOptions options = optionsWithClassPath(input, dexEntry);
+
+        JsonArray classArray = new JsonArray();
+        List<String> classList = classes == null || classes.isEmpty() ? null :
+                java.util.Arrays.asList(classes.split(","));
+
+        for (ClassDef classDef : dexEntry.getDexFile().getClasses()) {
+            if (classList != null && !classList.contains(classDef.getType())) {
+                continue;
+            }
+            if (org.jf.dexlib2.AccessFlags.INTERFACE.isSet(classDef.getAccessFlags())) {
+                continue;
+            }
+            ClassProto classProto = (ClassProto) options.classPath.getClass(classDef);
+            List<Method> methods = classProto.getVtable();
+
+            JsonObject classObj = new JsonObject();
+            classObj.addProperty("class", classDef.getType());
+            classObj.addProperty("superclass", classProto.getSuperclass());
+            classObj.addProperty("vtableSize", methods.size());
+
+            JsonArray vtable = new JsonArray();
+            for (int i = 0; i < methods.size(); i++) {
+                Method method = methods.get(i);
+                JsonObject entry = new JsonObject();
+                entry.addProperty("index", i);
+                entry.addProperty("class", method.getDefiningClass());
+                entry.addProperty("name", method.getName());
+                entry.addProperty("descriptor", CallGraph.descriptor(
+                        method.getDefiningClass(),
+                        method.getName(),
+                        method.getParameterTypes(),
+                        method.getReturnType()));
+                vtable.add(entry);
+            }
+            classObj.add("vtable", vtable);
+            classArray.add(classObj);
+        }
+        return gson.toJson(classArray);
+    }
+
+    @Nonnull
+    private String toolListFieldOffsets(@Nonnull JsonObject args) throws ToolException {
+        String input = requireString(args, "input");
+
+        MultiDexContainer.DexEntry<? extends DexBackedDexFile> dexEntry = loadDexContainer(input);
+        BaksmaliOptions options = optionsWithClassPath(input, dexEntry);
+
+        BaksmaliFormatter formatter = new BaksmaliFormatter();
+        JsonArray classArray = new JsonArray();
+
+        for (ClassDef classDef : dexEntry.getDexFile().getClasses()) {
+            ClassProto classProto = (ClassProto) options.classPath.getClass(classDef);
+            SparseArray<FieldReference> fields = classProto.getInstanceFields();
+
+            JsonObject classObj = new JsonObject();
+            classObj.addProperty("class", classDef.getType());
+            classObj.addProperty("fieldCount", fields.size());
+
+            JsonArray fieldArray = new JsonArray();
+            for (int i = 0; i < fields.size(); i++) {
+                FieldReference field = fields.valueAt(i);
+                JsonObject entry = new JsonObject();
+                entry.addProperty("offset", fields.keyAt(i));
+                entry.addProperty("type", formatter.getType(field.getType()));
+                entry.addProperty("name", field.getName());
+                fieldArray.add(entry);
+            }
+            classObj.add("fields", fieldArray);
+            classArray.add(classObj);
+        }
+        return gson.toJson(classArray);
+    }
+
+    @Nonnull
+    private String toolListDependencies(@Nonnull JsonObject args) throws ToolException {
+        String input = requireString(args, "input");
+        InputStream inputStream = null;
+        try {
+            inputStream = new BufferedInputStream(new FileInputStream(input));
+        } catch (FileNotFoundException ex) {
+            throw new ToolException("Could not find file: " + input);
+        }
+
+        try {
+            JsonArray arr = new JsonArray();
+            try {
+                OatFile oatFile = OatFile.fromInputStream(inputStream);
+                for (String entry : oatFile.getBootClassPath()) {
+                    arr.add(new JsonPrimitive(entry));
+                }
+                return gson.toJson(arr);
+            } catch (OatFile.NotAnOatFileException ex) {
+                // fall through
+            }
+
+            try {
+                inputStream.close();
+            } catch (Exception ignored) {
+            }
+            inputStream = new BufferedInputStream(new FileInputStream(input));
+            DexBackedOdexFile odexFile = DexBackedOdexFile.fromInputStream(Opcodes.getDefault(), inputStream);
+            for (String entry : odexFile.getDependencies()) {
+                arr.add(new JsonPrimitive(entry));
+            }
+            return gson.toJson(arr);
+        } catch (Exception ex) {
+            throw new ToolException("Unable to list dependencies from " + input + ": " + ex.getMessage());
+        } finally {
+            try {
+                inputStream.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Nonnull
+    private static String descriptor(@Nonnull Method method) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(method.getDefiningClass()).append("->").append(method.getName()).append('(');
+        for (CharSequence param : method.getParameterTypes()) {
+            sb.append(param);
+        }
+        sb.append(')').append(method.getReturnType());
+        return sb.toString();
     }
 
     /** Collects the distinct string constants referenced across the dex, sorted. */

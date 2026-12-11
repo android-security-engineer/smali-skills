@@ -129,6 +129,30 @@ java -jar baksmali.jar patch dexlib2/src/test/resources/accessorTest.dex \
 
 ---
 
+## 参数
+
+| 参数 | 说明 |
+|------|------|
+| `-o` / `--output` | 输出文件路径（默认 `out.dex`） |
+| `--format` | 输出格式：`json`（默认）或 `text` |
+| `--class` | 正则过滤类名（unlock/patch/callgraph） |
+| `--method` | 正则过滤方法名（unlock/patch/callgraph） |
+| `--public` | unlock 专用：仅 publicize，不去 final |
+| `--no-final` | unlock 专用：仅 definalize，不 publicize |
+| `--from` / `--to` | replace 专用：逐对字符串规则 |
+| `--regex` | replace 专用：正则匹配模式 |
+| `--return` | patch 专用：返回值（`void`/`true`/`false`/`0`/`1`/`null`） |
+| `--ngram` | fingerprint 专用：n-gram 窗口（仅 `--match` 模式） |
+| `--min-similarity` | fingerprint 专用：匹配阈值（仅 `--match` 模式） |
+| `--level` | fingerprint 专用：哈希粒度 `class`/`method`/`dex` |
+| `--graph-format` | callgraph 专用：`json`/`dot`/`mermaid` |
+
+---
+
+## 注意事项
+
+---
+
 ## 组合工作流示例
 
 去混淆式“解锁 + 脱敏 + 瘦身”流水线：
@@ -157,3 +181,10 @@ baksmali disassemble patched.dex -o out/   # 查看反汇编确认已改为 retu
 - 写出统一走 `DexPool.writeTo(output, rewrittenDexFile)`
 
 需要更细粒度控制（改类型/引用重映射/注入任意指令）时，直接用 dexlib2 库编程。
+
+## 注意事项
+
+- `replace` 的 `--from`/`--to` 按**出现顺序配对**——第 1 条 `--from` 对应第 1 条 `--to`，以此类推。数量不匹配会报错。
+- `unlock` 同时做 publicize + definalize 时，**所有**类/方法/字段都会被改——包括 Android 框架类。若只改应用类，需先用 `--class` 过滤。
+- `callgraph` 的 `--graph-format dot`/`mermaid` 输出到 stdout，建议重定向到文件（`> cg.dot`），否则会与 JSON 报告混合输出。
+- `patch` 的 `--return` 值必须与方法返回类型兼容（如 `I` 类型方法不能 `--return null`），否则报错并中止，**不会部分写入**。

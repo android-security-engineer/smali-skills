@@ -44,6 +44,7 @@ import org.jf.smali.SmaliTestUtils;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.io.File;
 import java.util.Collections;
 import java.util.function.Function;
 
@@ -143,7 +144,7 @@ public class McpServerTest {
         McpServer server = serverFor(FIXTURE_SMALI);
         JsonObject response = server.handle(request("tools/list", new JsonObject(), 2));
         JsonArray tools = response.getAsJsonObject("result").getAsJsonArray("tools");
-        Assert.assertEquals(4, tools.size());
+        Assert.assertEquals(12, tools.size());
         java.util.Set<String> names = new java.util.HashSet<>();
         for (JsonElement t : tools) {
             JsonObject tool = t.getAsJsonObject();
@@ -155,7 +156,9 @@ public class McpServerTest {
             Assert.assertTrue(schema.getAsJsonArray("required").size() >= 1);
         }
         Assert.assertTrue(names.containsAll(java.util.Arrays.asList(
-                "list_dex", "disassemble_class", "search_opcodes", "xref")));
+                "list_dex", "disassemble_class", "search_opcodes", "xref",
+                "diff_dex", "fingerprint", "callgraph", "dump",
+                "list_dex_entries", "list_vtables", "list_field_offsets", "list_dependencies")));
     }
 
     // -- tools/call: list_dex ------------------------------------------------
@@ -268,6 +271,111 @@ public class McpServerTest {
         JsonObject result = callTool(server, "disassemble_class", args("input", "x.dex"));
         Assert.assertTrue(result.get("isError").getAsBoolean());
         Assert.assertTrue(toolText(result).contains("class"));
+    }
+
+    // -- tools/call: diff_dex -------------------------------------------------
+
+    @Test
+    public void diffDex_identicalFiles_requiresDiskInputs() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "diff_dex",
+                args("input", "old.dex", "input_new", "new.dex", "format", "json"));
+        Assert.assertTrue(result.get("isError").getAsBoolean());
+        Assert.assertTrue(toolText(result).contains("Unable to load old dex"));
+    }
+
+    // -- tools/call: fingerprint ----------------------------------------------
+
+    @Test
+    public void fingerprint_classLevel_returnsArray() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "fingerprint",
+                args("input", "x.dex", "level", "class", "format", "json"));
+        Assert.assertFalse(result.get("isError").getAsBoolean());
+        JsonArray arr = new JsonParser().parse(toolText(result)).getAsJsonArray();
+        Assert.assertEquals(1, arr.size());
+        JsonObject entry = arr.get(0).getAsJsonObject();
+        Assert.assertEquals("Lcom/example/Greeter;", entry.get("class").getAsString());
+        Assert.assertTrue(entry.has("fingerprint"));
+    }
+
+    @Test
+    public void fingerprint_dexLevel_returnsSingleHash() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "fingerprint",
+                args("input", "x.dex", "level", "dex", "format", "text"));
+        Assert.assertFalse(result.get("isError").getAsBoolean());
+        String hash = toolText(result).trim();
+        Assert.assertFalse(hash.isEmpty());
+    }
+
+    // -- tools/call: callgraph -------------------------------------------------
+
+    @Test
+    public void callgraph_json_returnsObject() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "callgraph",
+                args("input", "x.dex", "format", "json"));
+        Assert.assertFalse(result.get("isError").getAsBoolean());
+        JsonObject graph = new JsonParser().parse(toolText(result)).getAsJsonObject();
+        Assert.assertTrue(graph.has("nodes") || graph.has("edges") || graph.has("methods"));
+    }
+
+    @Test
+    public void callgraph_dot_returnsDigraph() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "callgraph",
+                args("input", "x.dex", "format", "dot"));
+        Assert.assertFalse(result.get("isError").getAsBoolean());
+        String dot = toolText(result);
+        Assert.assertTrue(dot.startsWith("digraph") || dot.contains("digraph"));
+    }
+
+    // -- tools/call: dump -----------------------------------------------------
+
+    @Test
+    public void dump_requiresDexBackedInput() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "dump", args("input", "x.dex"));
+        Assert.assertTrue(result.get("isError").getAsBoolean());
+        Assert.assertTrue(toolText(result).contains("dump requires a dex-backed file"));
+    }
+
+    // -- tools/call: list_dex_entries -----------------------------------------
+
+    @Test
+    public void listDexEntries_requiresContainerInput() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "list_dex_entries", args("input", "x.dex"));
+        Assert.assertTrue(result.get("isError").getAsBoolean());
+        Assert.assertTrue(toolText(result).contains("Unable to list dex entries"));
+    }
+
+    // -- tools/call: list_vtables / list_field_offsets -------------------------
+    //
+    // Note: these two tools resolve classpath entries and therefore require a real
+    // boot classpath. They are expected to fail on the in-memory fixture with a
+    // ClassPathResolver$NotFoundException. The verifiable behavior here is that
+    // the failure is reported as a tool error (isError=true) instead of crashing.
+
+    @Test
+    public void listVtables_withoutBootClasspath_reportsToolError() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "list_vtables", args("input", "x.dex"));
+        String text = toolText(result);
+        System.out.println("VTABLES isError=" + result.get("isError").getAsBoolean() + " text=" + text);
+        Assert.assertTrue("list_vtables should report tool error when classpath is missing: " + text,
+                result.get("isError").getAsBoolean());
+    }
+
+    @Test
+    public void listFieldOffsets_withoutBootClasspath_reportsToolError() throws Exception {
+        McpServer server = serverFor(FIXTURE_SMALI);
+        JsonObject result = callTool(server, "list_field_offsets", args("input", "x.dex"));
+        String text = toolText(result);
+        System.out.println("FIELDS isError=" + result.get("isError").getAsBoolean() + " text=" + text);
+        Assert.assertTrue("list_field_offsets should report tool error when classpath is missing: " + text,
+                result.get("isError").getAsBoolean());
     }
 
     /** Sanity: the fixture compiles to exactly one class with one method. */

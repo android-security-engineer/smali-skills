@@ -158,4 +158,11 @@ int codeUnits = insn.getCodeUnits();
 // 判断指令类型
 insn.getOpcode().format == Format.Format35c;  // invoke 系列
 insn.getOpcode().format == Format.Format3rc;  // invoke/range 系列
+}
+
+## 注意事项
+
+- 寄存器编号范围随格式而异：`11x`/`12x` 等小格式仅支持 `v0~v255`，而 `3rc`（invoke/range）支持 `v0~v65535`；若寄存器超出格式上限，汇编器会报 `invalid register`。
+- `Opcode` 枚举是**版本相关的**——`Opcode.INVOKE_CUSTOM` 只在 dex 版本 >= 038 存在；用 `opcodes.isOpcodeSupported()` 或 `VersionMap` 做运行时判断，不要硬编码假设。
+- `Instruction.getCodeUnits()` 返回的是 16-bit code unit 数量而非字节数；计算文件偏移时要乘以 2。`Instruction` 本身不存储偏移，遍历时需自行累加。
 ```

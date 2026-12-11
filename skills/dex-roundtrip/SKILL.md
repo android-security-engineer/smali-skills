@@ -243,3 +243,21 @@ java -jar smali.jar a -o modified.dex smali_out/
 | 汇编报 `Duplicate class` | 同一个类在多个 .smali 中 | 检查输入文件去重 |
 | 重打包后闪退 | 签名问题 | 确保重新签名 |
 | 多 dex 类找不到 | 修改的类在另一个 dex 中 | 用 `l d` 确认并指定正确的 dex |
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `-o` | | 输出目录（反汇编）/ 输出文件（汇编） |
+| `-a` | | API 级别（汇编时指定，默认 15） |
+| `-j` | | 反汇编并行线程数 |
+| `--classes` | | 仅反汇编指定类（逗号分隔类型描述符） |
+| `--debug-info` | | 是否保留调试信息（`true`/`false`，默认 true） |
+| `--sequential-labels` | | 标签用顺序编号（方便编辑引用） |
+| `--allow-odex-opcodes` | | 允许 odex 专用指令（结果无法重汇编） |
+
+## 注意事项
+
+- **odex 文件必须先 deodex** 才能参与 round-trip；直接用 `baksmali d` 反汇编 odex 会引入不可重汇编的优化指令。
+- 寄存器命名在 round-trip 后会**规范化**（如源中 `v1` 可能变为 `p0`），这是同义写法、字节码等价，但不适合做文本 diff 对比——应用 `dex-diff` skill 做二进制级比较。
+- 多 dex APK 的 `classes2.dex` 等不在默认处理范围内；需用 `dex-multidex` skill 的条目指定语法（`"app.apk/classes2.dex"`）逐一处理。

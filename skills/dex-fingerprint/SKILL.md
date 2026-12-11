@@ -108,4 +108,21 @@ java -jar baksmali.jar fingerprint dexlib2/src/test/resources/accessorTest.dex
 - opcode 序列取自 `MethodImplementation.getInstructions()` 的 `Opcode.name`；abstract/native 方法为空序列。
 - 加权 Jaccard = `Σ min(计数) / Σ max(计数)`，两侧空袋定义为 `1.0`。
 
-相关：只想知道两个 dex 之间“哪些方法体变了”，用 `dex-diff`（精确 opcode diff）；想按 opcode 序列搜代码用 `dex-search`。
+相关：只想知道两个 dex 之间”哪些方法体变了”，用 `dex-diff`（精确 opcode diff）；想按 opcode 序列搜代码用 `dex-search`。
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--level` | | 哈希粒度：`class`（默认）、`method`、`dex` |
+| `--match` | | 参考 dex 路径（启用 n-gram 匹配模式） |
+| `--ngram` | | n-gram 窗口大小，默认 `3` |
+| `--min-similarity` | | 匹配相似度阈值，默认 `0.85` |
+| `--class` | | 正则过滤类名 |
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+
+## 注意事项
+
+- `--ngram` 值越大匹配越严格——库被插桩/加少量指令后可能被漏掉；反之值越小假阳性越多。通常 `3` 适合识别原样库，`4`~`5` 适合区分微小变体。
+- `--match` 的参考 dex 应为**纯净版本**（无混淆/无修改），否则相似度会被误判为低。
+- 类哈希不区分方法声明顺序——同一类的两个方法调换了位置，类哈希不变。但若方法体内容不同（即使只是加了一条 `nop`），哈希会变。

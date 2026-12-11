@@ -159,8 +159,48 @@ DexFileFactory.writeDexFile("output.dex", rewritten);
 | 字段重命名/重定向 | `FieldReferenceRewriter` |
 | 包名迁移 | `TypeRewriter` + `MethodReferenceRewriter` + `FieldReferenceRewriter` |
 
+## 完整示例
+
+用仓库自带的 `accessorTest.dex` fixture 做类型重命名：将 `AccessorTypes` 重命名为 `RenamedTypes`：
+
+```java
+import org.jf.dexlib2.*;
+import org.jf.dexlib2.iface.*;
+import org.jf.dexlib2.rewriter.*;
+import java.util.*;
+
+public class RewriteExample {
+    public static void main(String[] args) throws Exception {
+        DexFile dexFile = DexFileFactory.loadDexFile(
+            "dexlib2/src/test/resources/accessorTest.dex", null);
+
+        Map<String, String> map = new HashMap<>();
+        map.put("Lorg/jf/dexlib2/AccessorTypes;", "Lorg/jf/dexlib2/RenamedTypes;");
+        map.put("Lorg/jf/dexlib2/AccessorTypes$Accessors;",
+                "Lorg/jf/dexlib2/RenamedTypes$Accessors;");
+
+        RewriterModule module = new RewriterModule() {
+            @Override
+            public Rewriter<String> getTypeRewriter(Rewriters r) {
+                return type -> map.getOrDefault(type, type);
+            }
+        };
+
+        DexFile rewritten = new DexRewriter(module).rewriteDexFile(dexFile);
+        DexFileFactory.writeDexFile("/tmp/renamed.dex", rewritten);
+    }
+}
+```
+
+运行后用 `baksmali` 确认重命名已级联到所有引用：
+
+```bash
+java -jar baksmali.jar list classes /tmp/renamed.dex --format text
+# 输出应包含 RenamedTypes 与 RenamedTypes$Accessors，且不再出现 AccessorTypes
+```
+
 ## 注意事项
 
-- Rewriter 产生**新的不可变对象**，原始 dex 不受影响
-- 类型重命名是级联的：改了类型名，所有引用该类型的指令、注解、编码值都会自动更新
-- 写出时用 `DexFileFactory.writeDexFile()` 或 `DexPool.writeTo()`
+- `RewrittenMethodReference` 和 `RewrittenFieldReference` 的 `getDefiningClass()`、`getName()` 等覆写方法返回的字符串必须是**有效描述符**，否则写出时会触发 `IllegalArgumentException`。
+- 映射表中若漏掉内部类描述符（如 `Foo$Bar`），重命名外层类后内部类描述符不会自动更新——映射表需**成对列出**外层类与内部类。
+- `DexRewriter` 是**只读转换**：原始 `DexFile` 不受影响，`rewriteDexFile()` 返回全新对象；写出后务必用 `DexFileFactory.loadDexFile()` 重新读取验证，不要假设写入一定成功。

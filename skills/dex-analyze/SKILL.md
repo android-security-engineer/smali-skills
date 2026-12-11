@@ -166,3 +166,10 @@ java -jar baksmali.jar d -o out \
 | `RegisterType` | 寄存器类型格（Cat-Unknown/Null/Integer/Reference等） |
 | `InlineMethodResolver` | 解析内联方法 |
 | `OdexedFieldInstructionMapper` | odex 字段指令映射 |
+
+## 注意事项
+
+- 寄存器类型推断依赖类路径解析，必须提供 `--boot-class-path`（指向设备的 `framework.jar` 或 `boot.oat`），否则会报 `ClassPathResolver` 找不到 `Ljava/lang/Object;`。无 framework 时改用纯 dexlib2 编程方式可绕过设备依赖。
+- `-r` 选项会增加输出体积和反汇编时间，大文件建议仅对目标类使用（`--classes`）。
+- odex/oat 文件需要先 deodex，或配合 `--normalize-virtual-methods` 才能获得可读的引用。
+- 分析结果以注释形式插入 smali 输出，不会修改原始 dex 字节码。

@@ -123,3 +123,9 @@ Lorg/jf/dexlib2/AccessorTypes$Accessors;->boolean_or(Z)V @ offset 0x2
 
 `search` 遍历 `ClassDef → Method → Instruction`，对每个方法做滑动窗口子序列匹配。
 详见 `org.jf.baksmali.PatternSearcher`。
+
+## 注意事项
+
+- `search` 仅在方法体内做滑动窗口匹配，**不跨越方法边界**。若模式首尾分布在两个方法中，不会被命中。
+- 通配符 `*` 仅匹配**一条**指令；要匹配"任意数量"请用多条 `*`（如 `*,*,*` 匹配三条指令的间隙），没有 `.*` 语法。
+- 大 dex（> 10k 方法）上无 `--class` 过滤时扫描所有方法体可能较慢；先用 `list methods` 缩小范围再配 `--class`/`--method`。

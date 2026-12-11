@@ -138,3 +138,15 @@ java -jar baksmali.jar l s "app.apk/classes2.dex"
 | 查找网络端点 | `java -jar baksmali.jar l s app.apk --format text \| grep "http"` |
 | 查找日志标签 | `java -jar baksmali.jar l s app.apk --format text \| grep "^\"TAG\|^\"LOG"` |
 | 提取类名列表 | `java -jar baksmali.jar l s app.apk --format text \| grep "^\"L.*;\"$" > classes.txt` |
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+
+## 注意事项
+
+- 字符串池包含**所有** UTF-8 池条目：类型描述符、方法名、字段名、签名片段、调试字符串、真正的业务字符串混杂在一起。`list strings` 无法区分它们——需要结合 `list classes`/`list methods` 交叉过滤。
+- `--format text` 模式下 `\n`/`\t` 等转义序列会以字面反斜杠形式出现（非真实换行），与默认 JSON 中的转义语义一致；若需真实换行需用 `jq -r` 或脚本解码。
+- APK 的 `resources.arsc` 中的字符串**不在 dex 字符串池内**——`list strings` 不会列出资源表中的字符串；需用 `aapt dump` 或 `apkanalyzer` 提取资源字符串。

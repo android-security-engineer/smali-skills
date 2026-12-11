@@ -179,3 +179,15 @@ java -jar baksmali.jar l c "framework.oat/framework.jar:classes2.dex"
 | 反汇编第二个 dex | `java -jar baksmali.jar d -o out "app.apk/classes2.dex"` |
 | 搜索所有 dex 中的字符串 | `for dex in ...; do java -jar baksmali.jar l s "app.apk/$dex"; done` |
 | 批量反汇编所有 dex | 循环 `l d` + `d -o` |
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+
+## 注意事项
+
+- 多 dex APK 中 **每个 dex 有独立的类型/方法/字段池**——`classes.dex` 中的 `Lcom/Foo;` 与 `classes2.dex` 中的 `Lcom/Foo;` 描述符相同但指向不同的池条目。跨 dex 做引用分析时需注意这一区别。
+- OAT 文件的 dex 条目名可能包含长路径前缀（如 `framework.jar:classes2.dex`），直接写 `framework.oat/classes2.dex` 做部分匹配即可，无需复制完整路径。
+- `MultiDexContainer.getEntry()` 返回的 `DexEntry` 在容器关闭前有效——编程时若需长期持有 `DexBackedDexFile`，应在容器生命周期内保持引用。

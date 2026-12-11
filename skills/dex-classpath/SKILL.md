@@ -144,3 +144,18 @@ java -jar baksmali.jar d \
   -b /tmp/framework/boot.oat \
   app.apk
 ```
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--bootclasspath` | `-b` | 引导类路径（冒号分隔） |
+| `--classpath` | `-c` | 额外类路径（冒号分隔） |
+| `--classpath-dir` | `-d` | 类路径搜索目录 |
+| `--api` | `-a` | API 级别（影响默认类路径） |
+
+## 注意事项
+
+- `--bootclasspath` 中的路径可以是**设备路径**（如 `/system/framework/framework.jar`），但 deodex 需要文件实际可读——先用 `adb pull` 拉到本地或挂载 `/system`。
+- Android N+ 的 `boot.oat` 已拆分，只需指定主文件，同目录的 `boot-core-libart.oat` 等会自动加载；但若只拉取了部分文件，仍可能报 `UnresolvedOdexInstruction`。
+- `list dependencies` 输出的依赖路径是**设备内路径**，与本地 `--classpath-dir` 不直接对应——需手动映射或全部拉取到本地。

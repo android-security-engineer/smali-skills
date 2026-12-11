@@ -24,6 +24,15 @@ java -jar baksmali.jar l m app.apk
 
 # 人读文本：每行一个方法引用 类名->方法名(参数)返回类型
 java -jar baksmali.jar list methods --format text app.apk
+
+# 用 --class 正则过滤（只输出匹配定义类的方法）
+java -jar baksmali.jar l m app.apk --class "Lcom/example/.*"
+
+# 用 --method 正则过滤（只输出匹配方法名的方法）
+java -jar baksmali.jar l m app.apk --method "onCreate"
+
+# 组合过滤
+java -jar baksmali.jar l m app.apk --class "Lcom/example/.*" --method "login"
 ```
 
 ## 输出格式
@@ -151,3 +160,19 @@ java -jar baksmali.jar l m "app.apk/classes2.dex"
 | 查找网络方法 | `java -jar baksmali.jar l m app.apk \| grep -i "http\|request\|fetch\|upload"` |
 | 查找加密方法 | `java -jar baksmali.jar l m app.apk \| grep -iE "cipher\|encrypt\|decrypt\|digest"` |
 | 分析类的方法数量 | `java -jar baksmali.jar l m app.apk \| cut -d'-' -f1 \| sort \| uniq -c \| sort -rn` |
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+| `--class` | | 正则过滤定义类名 |
+| `--method` | | 正则过滤方法名 |
+| `--count` | | 仅输出总数 |
+| `--group-by` | | 按 `class` 分组计数 |
+
+## 注意事项
+
+- `--class`/`--method` 正则作用于**类型描述符/方法名**（描述符中 `/` 而非 `.`）；grep 管道模式中需注意 `->` 分隔符而非空格。
+- `--group-by class` 输出的是**定义类**，不是调用类；被某个类大量调用的外部方法不会出现在该类的分组下。
+- 多 dex APK 的 `classes.dex` 默认只含主 dex 的方法；若目标方法在 `classes2.dex` 中定义，必须指定 `"app.apk/classes2.dex"` 才能枚举到。

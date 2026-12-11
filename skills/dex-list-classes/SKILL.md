@@ -214,3 +214,18 @@ java -jar baksmali.jar l f "app.apk/classes2.dex"
 | 统计类数量 | `java -jar baksmali.jar l c app.apk \| wc -l` |
 | 查找自定义 View | `java -jar baksmali.jar l c app.apk \| grep "View\|Layout"` |
 | 查找接口实现 | `java -jar baksmali.jar l c app.apk \| grep "Impl\|Listener"` |
+
+## 参数
+
+| 参数 | 短参数 | 说明 |
+|------|--------|------|
+| `--format` | | 输出格式：`json`（默认）或 `text` |
+| `--class` | | 正则过滤类名（仅输出匹配的类） |
+| `--count` | | 仅输出总数（JSON: `{"count":N}`；text: 单数字） |
+| `--group-by` | | 按 `class` 分组计数 |
+
+## 注意事项
+
+- `--format text` 模式下 JSON 结构被扁平为每行一个描述符，**无法再还原字段/方法子结构**。需要完整信息请使用默认 JSON。
+- `--class` 正则作用于**类型描述符**（如 `Lcom/example/.*`），不是 Java 包名；描述符中的 `/` 需用正则转义。
+- 多 dex APK 的 `classes.dex` 默认包含所有在 `classes2.dex` 等后续 dex 中出现的类——若类仅在 `classes2.dex` 中定义，需指定 `"app.apk/classes2.dex"` 才能看到。

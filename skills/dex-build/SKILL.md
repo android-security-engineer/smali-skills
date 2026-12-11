@@ -217,3 +217,20 @@ ImmutableClassDef classDef = new ImmutableClassDef(
 pool.internClassDef(classDef);
 pool.writeTo(new File("hello.dex"));
 ```
+
+## 注意事项
+
+- `Opcodes.forApi(N)` 决定可用指令集，写入 odex 优化指令需用 `--allow-odex-opcodes` 或对应 API 级别。
+- `DexPool` 与 `DexBuilder` 不能混用；同一 dex 应全程使用同一条构建路径。
+- `ImmutableClassDef`/`ImmutableMethod` 等不可变对象一旦 intern 即不可修改，需要变更时请重新构建。
+- 写出前确保所有引用（类型/方法/字段/字符串）已 intern，否则写入时会抛出异常或产生无效 dex。
+
+## 典型参数速查
+
+| 参数 | 含义 | 示例 |
+|------|------|------|
+| `Opcodes.forApi(15)` | API 级别，决定指令集 | 15（默认）、26（invoke-custom）、28（const-method-handle） |
+| `AccessFlags.PUBLIC` | 访问标志位 | `PUBLIC.getValue()` |
+| `.registers N` | 方法总寄存器数 | 需大于参数个数 + 局部变量数 |
+| `MutableMethodImplementation(2)` | 方法体寄存器数量 | 与 `.registers` 保持一致 |
+```
